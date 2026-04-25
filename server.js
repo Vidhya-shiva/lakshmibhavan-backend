@@ -30,7 +30,7 @@ connectDB();
 
 // Simple CORS configuration - allow only your domain
 app.use(cors({
-  origin: ['https://shreelakshmimithai.com', 'http://localhost:5173'],
+  origin: ['http://localhost:5173', 'https://slbbsweets.com'],
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
@@ -52,7 +52,7 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/auth', authRoutes);
 app.use('/banners', bannerRoutes);
 app.use('/experiences', experienceRoutes);
-app.use('/bestselling', bestSellingRoutes);
+app.use('/bestselling', bestSellingRoutes);                 
 app.use('/orders', orderRoutes);
 app.use('/adminusers', adminUserRoutes);
 app.use('/products', productRoutes);
@@ -91,6 +91,6 @@ const PORT = process.env.PORT || 3020;
 
 app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`🌐 CORS configured for: https://shreelakshmimithai.com`);
+  console.log(`🌐 CORS configured for: https://slbbsweets.com`);
   console.log(`🔔 Razorpay Webhook listening at: /api/razorpay/webhook`);
 });

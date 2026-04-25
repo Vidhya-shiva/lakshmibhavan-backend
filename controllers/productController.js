@@ -7,6 +7,17 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Helper: build full image URL to send to frontend
+const getImageUrl = (req, imagePath) => {
+  if (!imagePath) return null;
+  // Already a full URL
+  if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) return imagePath;
+  // Relative path — build full URL from request
+  const protocol = req.protocol;
+  const host = req.get('host');
+  return `${protocol}://${host}${imagePath}`;
+};
+
 // @desc    Create new product
 // @route   POST /api/products
 // @access  Private/Admin
@@ -41,14 +52,15 @@ export const createProduct = async (req, res) => {
     }
 
     // Calculate final price based on offer (rounded to nearest integer)
-    const price = hasOffer 
+    const price = hasOffer === 'true' || hasOffer === true
       ? Math.round(parseFloat(originalPrice) * (1 - parseFloat(offerPercentage) / 100))
       : Math.round(parseFloat(originalPrice));
 
     // Generate random reviews count
     const reviews = Math.floor(Math.random() * 50) + 10;
 
-    // Create product with image path
+    const imagePath = `/uploads/products/${req.file.filename}`;
+
     const product = await Product.create({
       category,
       name,
@@ -61,18 +73,27 @@ export const createProduct = async (req, res) => {
       rating: ratingEnabled ? parseFloat(rating) || 0 : 0,
       reviews,
       isNewArrival: isNewArrival === 'true' || isNewArrival === true,
-      image: `/uploads/products/${req.file.filename}`,
+      image: imagePath,
       createdBy: req.user._id
     });
+
+    // Send back product with full image URL
+    const productObj = product.toObject();
+    productObj.imageUrl = getImageUrl(req, imagePath);
 
     res.status(201).json({
       success: true,
       message: 'Product created successfully',
-      data: product
+      data: productObj
     });
 
   } catch (error) {
     console.error('Create product error:', error);
+    // Cleanup uploaded file if DB save failed
+    if (req.file) {
+      const filePath = path.join(__dirname, '..', 'uploads', 'products', req.file.filename);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    }
     res.status(500).json({
       success: false,
       message: 'Failed to create product',
@@ -87,22 +108,27 @@ export const createProduct = async (req, res) => {
 export const getAllProducts = async (req, res) => {
   try {
     const { category, isNewArrival, ratingEnabled } = req.query;
-    
-    // Build filter object
+
     const filter = {};
     if (category) filter.category = category;
     if (isNewArrival === 'true') filter.isNewArrival = true;
     if (ratingEnabled === 'true') filter.ratingEnabled = true;
 
-    // Get products sorted by newest first
     const products = await Product.find(filter)
       .sort({ createdAt: -1 })
       .populate('createdBy', 'name email');
 
+    // Attach full imageUrl to each product
+    const productsWithUrl = products.map(p => {
+      const obj = p.toObject();
+      obj.imageUrl = getImageUrl(req, obj.image);
+      return obj;
+    });
+
     res.status(200).json({
       success: true,
-      count: products.length,
-      data: products
+      count: productsWithUrl.length,
+      data: productsWithUrl
     });
 
   } catch (error) {
@@ -130,9 +156,12 @@ export const getProductById = async (req, res) => {
       });
     }
 
+    const productObj = product.toObject();
+    productObj.imageUrl = getImageUrl(req, productObj.image);
+
     res.status(200).json({
       success: true,
-      data: product
+      data: productObj
     });
 
   } catch (error) {
@@ -156,10 +185,16 @@ export const getProductsByCategory = async (req, res) => {
       .sort({ createdAt: -1 })
       .populate('createdBy', 'name email');
 
+    const productsWithUrl = products.map(p => {
+      const obj = p.toObject();
+      obj.imageUrl = getImageUrl(req, obj.image);
+      return obj;
+    });
+
     res.status(200).json({
       success: true,
-      count: products.length,
-      data: products
+      count: productsWithUrl.length,
+      data: productsWithUrl
     });
 
   } catch (error) {
@@ -181,10 +216,16 @@ export const getNewArrivals = async (req, res) => {
       .sort({ createdAt: -1 })
       .populate('createdBy', 'name email');
 
+    const productsWithUrl = products.map(p => {
+      const obj = p.toObject();
+      obj.imageUrl = getImageUrl(req, obj.image);
+      return obj;
+    });
+
     res.status(200).json({
       success: true,
-      count: products.length,
-      data: products
+      count: productsWithUrl.length,
+      data: productsWithUrl
     });
 
   } catch (error) {
@@ -223,12 +264,10 @@ export const updateProduct = async (req, res) => {
       });
     }
 
-    // Calculate new price if offer changed (rounded to nearest integer)
-    const price = hasOffer 
+    const price = hasOffer === 'true' || hasOffer === true
       ? Math.round(parseFloat(originalPrice) * (1 - parseFloat(offerPercentage) / 100))
       : Math.round(parseFloat(originalPrice));
 
-    // Update fields
     product.category = category || product.category;
     product.name = name || product.name;
     product.description = description || product.description;
@@ -242,22 +281,22 @@ export const updateProduct = async (req, res) => {
 
     // Update image if new file uploaded
     if (req.file) {
-      // Delete old image if exists
+      // Delete old image file if exists
       if (product.image) {
         const oldImagePath = path.join(__dirname, '..', product.image);
-        if (fs.existsSync(oldImagePath)) {
-          fs.unlinkSync(oldImagePath);
-        }
+        if (fs.existsSync(oldImagePath)) fs.unlinkSync(oldImagePath);
       }
       product.image = `/uploads/products/${req.file.filename}`;
     }
 
     const updatedProduct = await product.save();
+    const productObj = updatedProduct.toObject();
+    productObj.imageUrl = getImageUrl(req, productObj.image);
 
     res.status(200).json({
       success: true,
       message: 'Product updated successfully',
-      data: updatedProduct
+      data: productObj
     });
 
   } catch (error) {
@@ -287,9 +326,7 @@ export const deleteProduct = async (req, res) => {
     // Delete image file if exists
     if (product.image) {
       const imagePath = path.join(__dirname, '..', product.image);
-      if (fs.existsSync(imagePath)) {
-        fs.unlinkSync(imagePath);
-      }
+      if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
     }
 
     await product.deleteOne();
@@ -320,7 +357,6 @@ export const getProductStats = async (req, res) => {
     const productsWithOffers = await Product.countDocuments({ hasOffer: true });
     const productsWithRatings = await Product.countDocuments({ ratingEnabled: true });
 
-    // Count products by category
     const categoryStats = await Product.aggregate([
       { $group: { _id: '$category', count: { $sum: 1 } } },
       { $sort: { count: -1 } }
